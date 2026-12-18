@@ -1,0 +1,49 @@
+name: Shajar Sanam Qawwali Autonomous Studio (16GB Free Cloud)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  produce_sanam_qawwali:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install System Audio/Video/Urdu Font Stack
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg rclone fonts-noto-core fonts-noto-ui-core fonts-dejavu-core curl
+          mkdir -p /usr/share/fonts/truetype/noto-nastaliq || sudo mkdir -p /usr/share/fonts/truetype/noto-nastaliq
+          sudo curl -fsSL "https://github.com/google/fonts/raw/main/ofl/notonastaliqurdu/NotoNastaliqUrdu%5Bwght%5D.ttf" \
+            -o /usr/share/fonts/truetype/noto-nastaliq/NotoNastaliqUrdu.ttf || true
+          fc-cache -f || true
+
+      - name: Configure Rclone Google Drive (Encrypted Secret)
+        env:
+          RCLONE_CONF_B64: ${{ secrets.RCLONE_CONF_B64 }}
+        run: |
+          mkdir -p ~/.config/rclone
+          echo "$RCLONE_CONF_B64" | base64 -d > ~/.config/rclone/rclone.conf
+          chmod 600 ~/.config/rclone/rclone.conf
+          rclone lsd gdrive:YouTubeAuto_Scripts/ | head -n 5
+
+      - name: Install Python 3.10 + Studio AI Audio/RVC/Video Libraries
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install Studio Python Packages
+        run: |
+          python3 -m pip install --upgrade pip -q
+          pip install -q "numpy<2" soundfile Pillow arabic-reshaper python-bidi pedalboard
+          pip install -q "audio-separator[cpu]" demucs
+          pip install -q rvc-python
+
+      - name: Run Full End-to-End Sanam Qawwali Autonomous Studio Pipeline
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          python3 scripts/sanam_qawwali_pipeline.py
