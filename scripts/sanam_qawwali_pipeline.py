@@ -197,31 +197,52 @@ def stage3_rvc_voice_conversion(lead_dry: Path, pth_file: Path, idx_file):
     chunk_files = sorted(chunks_in.glob("chunk_*.wav"))
     print(f"[STAGE 3] Running RVC v2 (rmvpe, pitch=-1, index_rate=0.72) across {len(chunk_files)} chunks...", flush=True)
 
-    from rvc_python.infer import RVCInference
-    rvc = RVCInference(device="cpu:0")
-    rvc.load_model(str(pth_file))
-    rvc.set_params(
-        f0method="rmvpe",
-        f0up_key=-1,          # Halki si moti, warm Sufi Qawwali vocal resonance
-        index_rate=0.72 if idx_file else 0.0,
-        filter_radius=3,
-        resample_sr=48000,
-        rms_mix_rate=0.25,
-        protect=0.33,
-    )
-    if idx_file and idx_file.exists():
-        try:
-            rvc.set_index_path(str(idx_file))
-        except Exception:
-            if hasattr(rvc, "index_path"):
-                rvc.index_path = str(idx_file)
+    rvc_python = os.environ.get("RVC_PYTHON", sys.executable)
+    if not Path(rvc_python).exists():
+        rvc_python = sys.executable
 
-    converted_list = []
-    for idx_i, cf in enumerate(chunk_files, 1):
-        out_c = chunks_out / cf.name
-        print(f"  [RVC chunk {idx_i}/{len(chunk_files)}] {cf.name}...", flush=True)
-        rvc.infer_file(str(cf), str(out_c))
-        converted_list.append(out_c)
+    worker_script = TMP_DIR / "rvc_worker.py"
+    worker_script.write_text(
+        "import sys, glob, os\n"
+        "from pathlib import Path\n"
+        "from rvc_python.infer import RVCInference\n"
+        "pth_file, idx_file, in_dir, out_dir = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]\n"
+        "rvc = RVCInference(device='cpu:0')\n"
+        "rvc.load_model(pth_file)\n"
+        "has_idx = bool(idx_file and os.path.exists(idx_file))\n"
+        "rvc.set_params(\n"
+        "    f0method='rmvpe',\n"
+        "    f0up_key=-1,\n"
+        "    index_rate=0.72 if has_idx else 0.0,\n"
+        "    filter_radius=3,\n"
+        "    resample_sr=48000,\n"
+        "    rms_mix_rate=0.25,\n"
+        "    protect=0.33,\n"
+        ")\n"
+        "if has_idx:\n"
+        "    try:\n"
+        "        rvc.set_index_path(idx_file)\n"
+        "    except Exception:\n"
+        "        if hasattr(rvc, 'index_path'):\n"
+        "            rvc.index_path = idx_file\n"
+        "chunks = sorted(Path(in_dir).glob('chunk_*.wav'))\n"
+        "for i, cf in enumerate(chunks, 1):\n"
+        "    out_c = Path(out_dir) / cf.name\n"
+        "    print(f'  [RVC chunk {i}/{len(chunks)}] {cf.name}...', flush=True)\n"
+        "    rvc.infer_file(str(cf), str(out_c))\n"
+        "print('RVC_ALL_CHUNKS_OK', flush=True)\n",
+        encoding="utf-8",
+    )
+    run([
+        rvc_python, str(worker_script),
+        str(pth_file),
+        str(idx_file) if (idx_file and idx_file.exists()) else "",
+        str(chunks_in),
+        str(chunks_out),
+    ])
+    converted_list = sorted(chunks_out.glob("chunk_*.wav"))
+    if not converted_list:
+        raise RuntimeError("RVC worker produced 0 converted chunks!")
 
     # Concatenate converted chunks cleanly
     concat_txt = TMP_DIR / "rvc_concat.txt"
