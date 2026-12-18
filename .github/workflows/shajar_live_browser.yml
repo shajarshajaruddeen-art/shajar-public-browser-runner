@@ -1,0 +1,100 @@
+name: Shajar Unlimited Live Cloud Browser (16GB RAM + noVNC + Cheat Code 1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'live_novnc (interactive browser) or screenshot_audit (Cheat Code #1)'
+        required: true
+        default: 'live_novnc'
+        type: choice
+        options:
+          - live_novnc
+          - screenshot_audit
+      start_url:
+        description: 'URL to open in Cloud Chrome'
+        required: true
+        default: 'https://www.sawadeazam.org'
+        type: string
+      duration_minutes:
+        description: 'Live session duration in minutes (max 330 mins = 5.5 hrs)'
+        required: true
+        default: '30'
+        type: string
+
+jobs:
+  cloud-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - name: Install Display, noVNC & Cloudflared
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb fluxbox x11vnc novnc websockify curl
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
+          chmod +x /tmp/cloudflared
+          sudo mv /tmp/cloudflared /usr/local/bin/cloudflared
+          google-chrome --version || chromium-browser --version
+
+      - name: Start Virtual Desktop & Cloud Chrome (1280x800)
+        run: |
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1280x800x24 &
+          sleep 2
+          fluxbox &
+          sleep 1
+          CHROME_BIN=$(command -v google-chrome || command -v chromium-browser)
+          "$CHROME_BIN" --no-sandbox --disable-dev-shm-usage --window-size=1280,800 --start-maximized "${{ inputs.start_url }}" >/tmp/chrome.log 2>&1 &
+          sleep 5
+
+      - name: Cheat Code 1 - Capture HD Screenshot & Send to Telegram
+        if: inputs.mode == 'screenshot_audit'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          CHROME_BIN=$(command -v google-chrome || command -v chromium-browser)
+          "$CHROME_BIN" --headless=new --no-sandbox --disable-dev-shm-usage --window-size=1280,900 --screenshot=/tmp/shajar_live_capture.png "${{ inputs.start_url }}"
+          ls -lh /tmp/shajar_live_capture.png
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendPhoto"               -F "chat_id=${TELEGRAM_CHAT_ID}"               -F "photo=@/tmp/shajar_live_capture.png"               -F "caption=Shajar Cheat Code #1 HD Capture (Unlimited Public Runner): ${{ inputs.start_url }}" >/dev/null || true
+          fi
+          echo "## Shajar Cheat Code #1 Screenshot Captured" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **URL:** ${{ inputs.start_url }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Screenshot Artifact (Cheat Code 1)
+        if: inputs.mode == 'screenshot_audit'
+        uses: actions/upload-artifact@v4
+        with:
+          name: shajar-live-screenshot
+          path: /tmp/shajar_live_capture.png
+          retention-days: 7
+
+      - name: Start Live noVNC + Cloudflare Quick Tunnel
+        if: inputs.mode == 'live_novnc'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          export DISPLAY=:99
+          x11vnc -display :99 -nopw -forever -shared -rfbport 5900 >/tmp/x11vnc.log 2>&1 &
+          sleep 2
+          websockify --web=/usr/share/novnc/ 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
+          sleep 2
+          cloudflared tunnel --url http://127.0.0.1:6080 --no-autoupdate >/tmp/cf.log 2>&1 &
+          TUNNEL_URL=""
+          for i in $(seq 1 25); do
+            TUNNEL_URL=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cf.log | head -n 1 || true)
+            if [ -n "$TUNNEL_URL" ]; then break; fi
+            sleep 2
+          done
+          LIVE_LINK="${TUNNEL_URL}/vnc.html?autoconnect=true&resize=scale"
+          echo "SHAJAR UNLIMITED LIVE CLOUD BROWSER READY: $LIVE_LINK"
+          echo "## Shajar Unlimited Live Cloud Browser (16GB RAM)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Live Interactive Screen:** [Open Live Browser]($LIVE_LINK)" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ] && [ -n "$TUNNEL_URL" ]; then
+            curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage"               -d "chat_id=${TELEGRAM_CHAT_ID}"               --data-urlencode "text=Shajar Unlimited Live Cloud Browser (16GB RAM) Ready!%0AURL: ${LIVE_LINK}%0AStart: ${{ inputs.start_url }}%0ADuration: ${{ inputs.duration_minutes }} min" >/dev/null || true
+          fi
+          MINS="${{ inputs.duration_minutes }}"
+          if [ "$MINS" -gt 330 ]; then MINS=330; fi
+          sleep $((MINS * 60))
