@@ -57,10 +57,11 @@ jobs:
           "$CHROME_BIN" --headless=new --no-sandbox --disable-dev-shm-usage --window-size=1280,900 --screenshot=/tmp/shajar_live_capture.png "${{ inputs.start_url }}"
           ls -lh /tmp/shajar_live_capture.png
           if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
-            curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendPhoto"               -F "chat_id=${TELEGRAM_CHAT_ID}"               -F "photo=@/tmp/shajar_live_capture.png"               -F "caption=Shajar Cheat Code #1 HD Capture (Unlimited Public Runner): ${{ inputs.start_url }}" >/dev/null || true
+            curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendPhoto"               -F "chat_id=${TELEGRAM_CHAT_ID}"               -F "photo=@/tmp/shajar_live_capture.png"               -F "caption=Shajar Cheat Code #1 HD Capture: ${{ inputs.start_url }}" >/dev/null || true
           fi
           echo "## Shajar Cheat Code #1 Screenshot Captured" >> "$GITHUB_STEP_SUMMARY"
           echo "- **URL:** ${{ inputs.start_url }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Sent to Telegram:** Yes (if bot secret configured)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Screenshot Artifact (Cheat Code 1)
         if: inputs.mode == 'screenshot_audit'
@@ -89,12 +90,18 @@ jobs:
             sleep 2
           done
           LIVE_LINK="${TUNNEL_URL}/vnc.html?autoconnect=true&resize=scale"
-          echo "SHAJAR UNLIMITED LIVE CLOUD BROWSER READY: $LIVE_LINK"
+          echo "=========================================="
+          echo "SHAJAR UNLIMITED LIVE CLOUD BROWSER READY!"
+          echo "OPEN URL: $LIVE_LINK"
+          echo "=========================================="
           echo "## Shajar Unlimited Live Cloud Browser (16GB RAM)" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Live Interactive Screen:** [Open Live Browser]($LIVE_LINK)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Start URL:** ${{ inputs.start_url }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Duration:** ${{ inputs.duration_minutes }} minutes" >> "$GITHUB_STEP_SUMMARY"
           if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ] && [ -n "$TUNNEL_URL" ]; then
             curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage"               -d "chat_id=${TELEGRAM_CHAT_ID}"               --data-urlencode "text=Shajar Unlimited Live Cloud Browser (16GB RAM) Ready!%0AURL: ${LIVE_LINK}%0AStart: ${{ inputs.start_url }}%0ADuration: ${{ inputs.duration_minutes }} min" >/dev/null || true
           fi
           MINS="${{ inputs.duration_minutes }}"
           if [ "$MINS" -gt 330 ]; then MINS=330; fi
+          echo "Keeping live browser online for $MINS minutes..."
           sleep $((MINS * 60))
