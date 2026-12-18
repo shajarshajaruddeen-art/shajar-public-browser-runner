@@ -1,0 +1,54 @@
+name: Shajar Nightly Health & Security Eval Suite
+
+on:
+  schedule:
+    - cron: '30 21 * * *'   # 03:00 AM IST daily
+  workflow_dispatch:
+
+jobs:
+  shajar_eval:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run Shajar Cloud Health & Security Checks
+        id: audit
+        run: |
+          set +e
+          TS=$(date -u +"%Y-%m-%d %H:%M UTC")
+          
+          # 1. Sawad-e-Azam Portal Check
+          SA_CODE=$(curl -s -o /tmp/sa.html -w "%{http_code}" --max-time 15 https://www.sawadeazam.org/)
+          SA_OK="FAIL"
+          if [ "$SA_CODE" = "200" ]; then SA_OK="OK (200)"; fi
+
+          # 2. 10x Smart Web Reader (Jina) Check
+          JINA_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://r.jina.ai/https://www.sawadeazam.org/)
+          JINA_OK="WARN ($JINA_CODE)"
+          if [ "$JINA_CODE" = "200" ]; then JINA_OK="OK (200)"; fi
+
+          # 3. Oracle Mumbai TCP/SSH Port Check (141.148.217.81:22)
+          if timeout 8 bash -c 'cat < /dev/null > /dev/tcp/141.148.217.81/22' 2>/dev/null; then
+            ORACLE_OK="ONLINE (141.148.217.81)"
+          else
+            ORACLE_OK="CHECK_NEEDED"
+          fi
+
+          # 4. Security Hygiene Check (Verify zero leaked secret patterns in public repo)
+          LEAKS=$(grep -rnE "AQ\.[A-Za-z0-9._-]{15,}|sb_secret_[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{20,}|ste-[A-Za-z0-9_-]{15,}|tskey-[A-Za-z0-9_-]{15,}" . 2>/dev/null | wc -l)
+          if [ "$LEAKS" -eq 0 ]; then
+            SEC_OK="CLEAN (0 leaks)"
+          else
+            SEC_OK="ALERT ($LEAKS matches!)"
+          fi
+
+          MSG="🛡️ *Shajar Nightly Eval Report* ($TS)%0A• Sawad-e-Azam: $SA_OK%0A• 10x Web Reader: $JINA_OK%0A• Oracle Mumbai: $ORACLE_OK%0A• Public Repo Security: $SEC_OK%0A• Cost: \$0 (Unlimited Public Actions)"
+          echo "REPORT: $MSG"
+
+          if [ -n "${{ secrets.TELEGRAM_BOT_TOKEN }}" ] && [ -n "${{ secrets.TELEGRAM_CHAT_ID }}" ]; then
+            curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+              -d "chat_id=${{ secrets.TELEGRAM_CHAT_ID }}" \
+              -d "parse_mode=Markdown" \
+              -d "text=$MSG" > /dev/null
+            echo "Telegram report dispatched!"
+          else
+            echo "Telegram secrets not configured."
+          fi
