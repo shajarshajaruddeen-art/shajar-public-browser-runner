@@ -1,0 +1,49 @@
+name: Shajar Sanam Qawwali v3 (Theatrical Clean 2.39:1)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sanam_v3_theatrical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg, Rclone & Static Urdu Nastaliq Font
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg rclone curl fonts-noto-core fonts-dejavu-core
+          sudo mkdir -p /usr/share/fonts/truetype/noto-nastaliq
+          sudo curl -fsSL "https://github.com/google/fonts/raw/main/ofl/notonastaliqurdu/static/NotoNastaliqUrdu-Regular.ttf" \
+            -o /usr/share/fonts/truetype/noto-nastaliq/NotoNastaliqUrdu-Regular.ttf || true
+          sudo curl -fsSL "https://github.com/google/fonts/raw/main/ofl/notonastaliqurdu/NotoNastaliqUrdu%5Bwght%5D.ttf" \
+            -o /usr/share/fonts/truetype/noto-nastaliq/NotoNastaliqUrdu.ttf || true
+          fc-cache -f || true
+
+      - name: Configure Rclone Google Drive (Encrypted Secret)
+        env:
+          RCLONE_CONF_B64: ${{ secrets.RCLONE_CONF_B64 }}
+        run: |
+          mkdir -p ~/.config/rclone
+          echo "$RCLONE_CONF_B64" | base64 -d > ~/.config/rclone/rclone.conf
+          chmod 600 ~/.config/rclone/rclone.conf
+
+      - name: Install Python 3.10 + Playwright Chromium
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install Playwright Chromium
+        run: |
+          pip install -q playwright
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Render Sanam Qawwali v3 Theatrical Clean 1080p
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          python3 scripts/sanam_qawwali_v3_theatrical.py
