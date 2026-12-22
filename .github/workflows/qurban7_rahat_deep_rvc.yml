@@ -34,7 +34,7 @@ jobs:
         run: |
           python -m pip install "pip==24.0"
           pip install --quiet torch==2.1.2 torchaudio==2.1.2 --index-url https://download.pytorch.org/whl/cpu
-          pip install --quiet rvc-python soundfile scipy numpy pedalboard praat-parselmouth
+          pip install --quiet rvc-python soundfile scipy numpy pedalboard praat-parselmouth 'audio-separator[cpu]'
 
       - name: Run Qurban 7 Part 1 + Part 2 Deep RVC & Seamless Merge
         env:

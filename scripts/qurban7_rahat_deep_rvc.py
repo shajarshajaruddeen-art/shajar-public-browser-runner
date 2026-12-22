@@ -113,9 +113,41 @@ def process_part(rvc, part_name: str, zip_path: Path) -> Path:
     orig_len = len(orig_sig)
     orig_rms = active_rms(orig_sig)
 
-    # RVC v2 conversion
+    # Stage A: UVR5 De-Echo & De-Reverb BEFORE RVC (strips heavy echo/reverb for crystal-clean .pth conversion!)
+    dereverb_dir = pdir / "uvr_dereverb"
+    dereverb_dir.mkdir(parents=True, exist_ok=True)
+    rvc_input = lead_mono
+    try:
+        print(f"[{part_name}] Running UVR5 De-Echo & De-Reverb (UVR-DeEcho-DeReverb.pth)...", flush=True)
+        from audio_separator.separator import Separator
+        sep = Separator(output_dir=str(dereverb_dir), output_format="WAV")
+        sep.load_model(model_filename="UVR-DeEcho-DeReverb.pth")
+        out_files = sep.separate(str(lead_mono))
+        print(f"[{part_name}] UVR5 outputs: {out_files}", flush=True)
+        dry_cand = None
+        for fn in out_files:
+            p_out = dereverb_dir / fn if not os.path.isabs(fn) else Path(fn)
+            if "no reverb" in p_out.name.lower() or "no_reverb" in p_out.name.lower() or "dry" in p_out.name.lower():
+                dry_cand = p_out
+                break
+        if dry_cand is None and out_files:
+            # Fallback: pick first file that is not explicitly '(Reverb)'
+            for fn in out_files:
+                p_out = dereverb_dir / fn if not os.path.isabs(fn) else Path(fn)
+                if "(reverb)" not in p_out.name.lower() and "_reverb" not in p_out.name.lower():
+                    dry_cand = p_out
+                    break
+        if dry_cand and dry_cand.exists():
+            dry_mono = pdir / "lead_uvr_dry_mono.wav"
+            run(["ffmpeg", "-y", "-i", str(dry_cand), "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(dry_mono)])
+            rvc_input = dry_mono
+            print(f"[{part_name}] UVR5 De-Echo/De-Reverb SUCCESS -> using dry vocal for RVC!", flush=True)
+    except Exception as e:
+        print(f"[{part_name}] UVR5 De-Reverb warn (falling back to original lead): {e}", flush=True)
+
+    # Stage B: RVC v2 conversion on UVR5-cleaned dry vocal
     rvc_raw = pdir / "lead_rvc_raw.wav"
-    rvc.infer_file(str(lead_mono), str(rvc_raw))
+    rvc.infer_file(str(rvc_input), str(rvc_raw))
 
     # Deeper vocal tract formant shift (ratio=0.92, pitch 100% unchanged!)
     rvc_deep = pdir / "lead_rvc_deep.wav"
@@ -141,7 +173,7 @@ def process_part(rvc, part_name: str, zip_path: Path) -> Path:
         HighpassFilter(cutoff_frequency_hz=80.0),
         LowShelfFilter(cutoff_frequency_hz=175.0, gain_db=1.8, q=0.7),
         Compressor(threshold_db=-18.0, ratio=2.2, attack_ms=12.0, release_ms=130.0),
-        Reverb(room_size=0.48, damping=0.65, wet_level=0.14, dry_level=0.90, width=0.78),
+        Reverb(room_size=0.56, damping=0.62, wet_level=0.19, dry_level=0.88, width=0.82),
         Limiter(threshold_db=-1.0, release_ms=100.0),
     ])
     polished = board(st, 48000).T # (N, 2)
