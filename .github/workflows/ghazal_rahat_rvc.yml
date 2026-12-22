@@ -1,0 +1,44 @@
+name: Ghazal Rahat RVC Studio
+
+on:
+  workflow_dispatch:
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install system deps (ffmpeg, rclone)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg curl unzip
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+
+      - name: Configure rclone from secret
+        env:
+          RCLONE_CONF_B64: ${{ secrets.RCLONE_CONF_B64 }}
+        run: |
+          mkdir -p ~/.config/rclone
+          echo "$RCLONE_CONF_B64" | base64 -d > ~/.config/rclone/rclone.conf
+          chmod 600 ~/.config/rclone/rclone.conf
+
+      - name: Install RVC v2 + audio studio stack (CPU PyTorch + rvc-python + pedalboard)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --quiet torch==2.1.2 torchaudio==2.1.2 --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet rvc-python soundfile scipy numpy pedalboard
+
+      - name: Run Ghazal Rahat RVC Conversion & Studio Mastering
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python scripts/ghazal_rahat_rvc.py
