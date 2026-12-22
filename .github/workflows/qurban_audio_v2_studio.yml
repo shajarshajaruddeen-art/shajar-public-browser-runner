@@ -1,0 +1,52 @@
+name: Shajar Qurban Qawwali Master v2 (Surgical Fix)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  master_qurban_v2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install System Audio Stack
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg rclone curl build-essential libsndfile1
+
+      - name: Configure Rclone Google Drive
+        env:
+          RCLONE_CONF_B64: ${{ secrets.RCLONE_CONF_B64 }}
+        run: |
+          mkdir -p ~/.config/rclone
+          echo "$RCLONE_CONF_B64" | base64 -d > ~/.config/rclone/rclone.conf
+          chmod 600 ~/.config/rclone/rclone.conf
+
+      - name: Install Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install Main Audio Mastering Stack
+        run: |
+          python3 -m pip install --upgrade "pip<24.1" -q
+          pip install -q "numpy<2" scipy soundfile pedalboard
+          python3 -c "import scipy, soundfile, pedalboard; print('V2_AUDIO_OK')"
+
+      - name: Install Isolated RVC v2 Environment
+        run: |
+          python3 -m venv "$HOME/rvc_venv"
+          "$HOME/rvc_venv/bin/pip" install -q "pip==24.0" "setuptools<70" wheel
+          "$HOME/rvc_venv/bin/pip" install -q "numpy<2" torch==2.1.2+cpu torchaudio==2.1.2+cpu --index-url https://download.pytorch.org/whl/cpu
+          "$HOME/rvc_venv/bin/pip" install -q rvc-python
+          "$HOME/rvc_venv/bin/python" -c "from rvc_python.infer import RVCInference; print('V2_RVC_OK')"
+
+      - name: Run Qurban Qawwali Master v2 (Surgical Fix)
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          RVC_PYTHON: /home/runner/rvc_venv/bin/python
+        run: |
+          python3 scripts/qurban_audio_v2_pipeline.py
