@@ -32,7 +32,7 @@ jobs:
 
       - name: Install RVC v2 + audio studio stack (CPU PyTorch + rvc-python + pedalboard)
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install "pip==24.0"
           pip install --quiet torch==2.1.2 torchaudio==2.1.2 --index-url https://download.pytorch.org/whl/cpu
           pip install --quiet rvc-python soundfile scipy numpy pedalboard
 
