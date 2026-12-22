@@ -10,6 +10,13 @@ Shajar Autonomous Studio — Qurban 7 (Part 1 + Part 2)
 7. Masters at -14 LUFS / -1.0 dBTP, uploads WAV + MP3 to Drive & sends to Telegram!
 """
 import json, os, re, subprocess, sys, urllib.request, zipfile
+os.environ["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] = "1"
+import torch
+_orig_torch_load = torch.load
+def _patched_torch_load(*args, **kwargs):
+    kwargs["weights_only"] = False
+    return _orig_torch_load(*args, **kwargs)
+torch.load = _patched_torch_load
 from pathlib import Path
 import numpy as np
 import soundfile as sf

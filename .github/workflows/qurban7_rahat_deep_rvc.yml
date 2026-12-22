@@ -40,5 +40,6 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD: "1"
         run: |
           python scripts/qurban7_rahat_deep_rvc.py
