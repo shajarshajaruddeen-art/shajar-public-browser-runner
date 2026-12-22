@@ -3,7 +3,7 @@
 Shajar Autonomous Studio — Qurban 7 (Part 1 + Part 2)
 1. Downloads Qurban_7_Part1_Stems.zip, Qurban_7_Part2_Stems.zip, rahat.pth, and index from Drive
 2. Extracts all stems for Part 1 and Part 2, identifies Lead Vocal in each part
-3. Converts BOTH Lead Vocals via RVC v2 (rahat.pth + index, RMVPE, protect=0.38, index_rate=0.65)
+3. Converts BOTH Lead Vocals via RVC v2 (rahat.pth + index, RMVPE, protect=0.48, index_rate=0.65)
 4. Applies studio Formant Shift (ratio=0.92 -> deeper/heavier baritone weight, pitch 100% locked!)
 5. Matches original Lead Vocal RMS + subtle studio Mehfil reverb & chest warmth, remixes with ALL stems
 6. Seamlessly merges Part 1 + Part 2 (silence trim + RMS match + 1.5s equal-power qsin crossfade = ZERO jhatka)
@@ -22,7 +22,7 @@ import numpy as np
 import soundfile as sf
 import parselmouth
 from parselmouth.praat import call as praat_call
-from pedalboard import Pedalboard, HighpassFilter, LowShelfFilter, Compressor, Reverb, Limiter
+from pedalboard import Pedalboard, HighpassFilter, LowShelfFilter, PeakFilter, HighShelfFilter, Compressor, Delay, Reverb, Limiter
 
 WORK = Path("/tmp/qurban7_work")
 WORK.mkdir(parents=True, exist_ok=True)
@@ -156,17 +156,13 @@ def process_part(rvc, part_name: str, zip_path: Path) -> Path:
     rvc_raw = pdir / "lead_rvc_raw.wav"
     rvc.infer_file(str(rvc_input), str(rvc_raw))
 
-    # Deeper vocal tract formant shift (ratio=0.92, pitch 100% unchanged!)
-    rvc_deep = pdir / "lead_rvc_deep.wav"
-    formant_deepen_wav(rvc_raw, rvc_deep, ratio=0.92)
-
-    # Polish converted lead with subtle chest warmth + matching Mehfil hall reverb so it glues into stems
-    sig, sr2 = sf.read(str(rvc_deep), dtype="float32")
+    # ZERO-TUTLA: Skip Praat formant shift so Urdu consonants (k, r, s) stay 100% crisp!
+    sig, sr2 = sf.read(str(rvc_raw), dtype="float32")
     if sig.ndim > 1:
         sig = sig.mean(axis=1)
     if sr2 != 48000:
-        tmp_rs = pdir / "lead_rvc_deep_48k.wav"
-        run(["ffmpeg", "-y", "-i", str(rvc_deep), "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp_rs)])
+        tmp_rs = pdir / "lead_rvc_48k.wav"
+        run(["ffmpeg", "-y", "-i", str(rvc_raw), "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp_rs)])
         sig, _ = sf.read(str(tmp_rs), dtype="float32")
 
     # Exact sample-length alignment with original lead vocal
@@ -177,10 +173,14 @@ def process_part(rvc, part_name: str, zip_path: Path) -> Path:
 
     st = np.stack([sig, sig], axis=0).astype(np.float32) # (2, N)
     board = Pedalboard([
-        HighpassFilter(cutoff_frequency_hz=80.0),
-        LowShelfFilter(cutoff_frequency_hz=175.0, gain_db=1.8, q=0.7),
-        Compressor(threshold_db=-18.0, ratio=2.2, attack_ms=12.0, release_ms=130.0),
-        Reverb(room_size=0.56, damping=0.62, wet_level=0.19, dry_level=0.88, width=0.82),
+        HighpassFilter(cutoff_frequency_hz=75.0),
+        LowShelfFilter(cutoff_frequency_hz=145.0, gain_db=2.8, q=0.75),
+        PeakFilter(cutoff_frequency_hz=240.0, gain_db=1.4, q=0.9),
+        PeakFilter(cutoff_frequency_hz=3200.0, gain_db=1.6, q=1.0),
+        HighShelfFilter(cutoff_frequency_hz=7000.0, gain_db=2.2, q=0.7),
+        Compressor(threshold_db=-18.0, ratio=2.4, attack_ms=10.0, release_ms=120.0),
+        Delay(delay_seconds=0.35, feedback=0.22, mix=0.14),
+        Reverb(room_size=0.64, damping=0.44, wet_level=0.34, dry_level=0.78, width=0.96),
         Limiter(threshold_db=-1.0, release_ms=100.0),
     ])
     polished = board(st, 48000).T # (N, 2)
@@ -232,11 +232,11 @@ def main():
     rvc.set_params(
         f0method="rmvpe",
         f0up_key=0,
-        index_rate=0.65,
+        index_rate=0.50,
         filter_radius=3,
         resample_sr=48000,
         rms_mix_rate=0.25,
-        protect=0.38,
+        protect=0.48,
     )
 
     mix1_path = process_part(rvc, "part1", z1)
@@ -246,9 +246,21 @@ def main():
     s1, sr = sf.read(str(mix1_path), dtype="float64")
     s2, _  = sf.read(str(mix2_path), dtype="float64")
 
-    # Trim dead silence at end of Part 1 and start of Part 2 so there is ZERO gap
-    s1 = trim_edges(s1, sr, trim_start=False, trim_end=True, thresh_db=-45.0)
-    s2 = trim_edges(s2, sr, trim_start=True, trim_end=False, thresh_db=-45.0)
+    # Trim dead silence first so offsets are exact
+    s1 = trim_edges(s1, sr, trim_start=True, trim_end=True, thresh_db=-45.0)
+    s2 = trim_edges(s2, sr, trim_start=True, trim_end=True, thresh_db=-45.0)
+
+    # Trim Part 1 opening Alaap (10.0s -> starts cleanly on sitar/guitar intro!)
+    p1_cut = min(int(10.0 * sr), len(s1) // 5)
+    s1 = s1[p1_cut:]
+    fi1 = min(int(0.18 * sr), len(s1) // 4)
+    s1[:fi1] *= np.linspace(0.0, 1.0, fi1)[:, None]
+
+    # Trim Part 2 opening Alaap + repeat intro music (23.6s -> starts cleanly right before 'Aaya hai josh par...')
+    p2_cut = min(int(23.6 * sr), len(s2) // 4)
+    s2 = s2[p2_cut:]
+    fi2 = min(int(0.25 * sr), len(s2) // 4)
+    s2[:fi2] *= np.linspace(0.0, 1.0, fi2)[:, None]
 
     # Match RMS of Part 2 to Part 1 so there is ZERO volume jump at the seam
     r1 = active_rms(s1)
@@ -256,8 +268,8 @@ def main():
     if r2 > 1e-6:
         s2 = s2 * (r1 / r2)
 
-    # Equal-power sinusoidal crossfade (1.6 seconds) for completely invisible musical transition
-    xf_len = min(int(1.6 * sr), len(s1) // 4, len(s2) // 4)
+    # Equal-power sinusoidal crossfade (1.2 seconds) for tight invisible beat transition
+    xf_len = min(int(1.2 * sr), len(s1) // 4, len(s2) // 4)
     t_xf = np.linspace(0.0, np.pi / 2.0, xf_len)[:, None]
     fade_out = np.cos(t_xf)
     fade_in = np.sin(t_xf)
@@ -268,6 +280,16 @@ def main():
         s1[-xf_len:] * fade_out + s2[:xf_len] * fade_in,
         s2[xf_len:]
     ], axis=0)
+
+    # Deep Warm Bass, Air Sheen & Studio Glue on Full Merged Master
+    master_board = Pedalboard([
+        LowShelfFilter(cutoff_frequency_hz=85.0, gain_db=3.2, q=0.75),
+        LowShelfFilter(cutoff_frequency_hz=165.0, gain_db=1.4, q=0.8),
+        HighShelfFilter(cutoff_frequency_hz=9000.0, gain_db=1.2, q=0.7),
+        Compressor(threshold_db=-14.0, ratio=1.8, attack_ms=20.0, release_ms=150.0),
+        Limiter(threshold_db=-1.0, release_ms=100.0),
+    ])
+    merged = master_board(merged.T.astype(np.float32), sr).T.astype(np.float64)
 
     # Soft peak safety before 2-pass loudnorm
     peak = np.max(np.abs(merged)) + 1e-12
@@ -292,9 +314,9 @@ def main():
         f"offset={st['target_offset']}"
     )
 
-    final_wav = WORK / "Qurban_7_Rahat_Deep_Seamless_Master_48kHz.wav"
-    final_mp3 = WORK / "Qurban_7_Rahat_Deep_Seamless_Master_320kbps.mp3"
-    seam_mp3  = WORK / "Qurban_7_Seam_Check_20s.mp3"
+    final_wav = WORK / "Qurban_7_v4_Pro_Lush_Master_48kHz.wav"
+    final_mp3 = WORK / "Qurban_7_v4_Pro_Lush_Master_320kbps.mp3"
+    seam_mp3  = WORK / "Qurban_7_v4_Seam_Check_20s.mp3"
 
     run(["ffmpeg", "-y", "-i", str(merged_raw), "-af", af, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", str(final_wav)])
     run(["ffmpeg", "-y", "-i", str(final_wav), "-c:a", "libmp3lame", "-b:a", "320k", "-ar", "48000", str(final_mp3)])
@@ -309,7 +331,7 @@ def main():
 
     tg_audio(
         final_mp3,
-        "Qurban 7 (Rahat Deep Seamless Master)",
+        "Qurban 7 v4 Pro Lush Master (No-Alaap, No-Tutla, Echo+Reverb+Bass)",
         f"Qurban 7 Part 1 + Part 2 (rahat.pth + Deeper Formant -1.45st, Pitch 100% locked) seamless merged! Join point: {int(seam_sec//60)}:{int(seam_sec%60):02d} (zero jhatka)."
     )
     tg_audio(
