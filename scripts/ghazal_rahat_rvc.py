@@ -60,7 +60,9 @@ def tg_audio(path: Path, title: str, caption: str):
 
 def main():
     print("=== 1. DOWNLOADING CLEAN DRY INPUT + RAHAT.PTH + INDEX ===", flush=True)
-    run(["rclone", "copyto", "gdrive:YouTubeAuto_Scripts/qurban_qawwali_inputs/Us_Ke_Siwa_Clean_Dry_For_RVC.wav", str(IN_WAV)])
+    IN_FLAC = WORK / "Us_Ke_Siwa_Clean_Dry_For_RVC.flac"
+    run(["rclone", "copyto", "gdrive:YouTubeAuto_Scripts/qurban_qawwali_inputs/Us_Ke_Siwa_Clean_Dry_For_RVC.flac", str(IN_FLAC)])
+    run(["ffmpeg", "-y", "-i", str(IN_FLAC), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(IN_WAV)])
     run(["rclone", "copyto", "gdrive:YouTubeAuto_Scripts/qurban_qawwali_inputs/rahat.pth", str(PTH)])
     run(["rclone", "copyto", "gdrive:YouTubeAuto_Scripts/qurban_qawwali_inputs/added_IVF1583_Flat_nprobe_1_rahat_v2.index", str(IDX)])
 
